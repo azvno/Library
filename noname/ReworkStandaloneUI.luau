@@ -1883,8 +1883,29 @@ function Library:CreateWindow(cfg)
 			rc(menu, 6)
 			sk(menu, K.ac, 1, 0.3)
 
+			-- FIX: On déclare les variables avant de s'en servir
+			local menuOpen = false
+			local outsideConn = nil
+			local closeMenu
 			local searchInp
 			local scrollMenu
+
+			closeMenu = function()
+				if not menuOpen then
+					return
+				end
+				menuOpen = false
+				menu.Visible = false
+				menu.Parent = dd
+				menu.Position = UDim2.new(0, 0, 1, 2)
+				if outsideConn then
+					outsideConn:Disconnect()
+					outsideConn = nil
+				end
+				if activeCloser == closeMenu then
+					activeCloser = nil
+				end
+			end
 
 			local function rebuildItems(searchText)
 				searchText = searchText or ""
@@ -1944,7 +1965,7 @@ function Library:CreateWindow(cfg)
 					b.MouseButton1Click:Connect(function()
 						h.v = opt
 						ddLabel.Text = tostring(opt)
-						closeMenu()
+						closeMenu() -- Maintenant closeMenu existe dans le scope
 						if cb then
 							local ok, e = pcall(cb, opt)
 							if not ok then
@@ -2035,24 +2056,6 @@ function Library:CreateWindow(cfg)
 				rebuildItems("")
 			end
 
-			local menuOpen = false
-			local outsideConn = nil
-			local function closeMenu()
-				if not menuOpen then
-					return
-				end
-				menuOpen = false
-				menu.Visible = false
-				menu.Parent = dd
-				menu.Position = UDim2.new(0, 0, 1, 2)
-				if outsideConn then
-					outsideConn:Disconnect()
-					outsideConn = nil
-				end
-				if activeCloser == closeMenu then
-					activeCloser = nil
-				end
-			end
 			local function openMenu()
 				if menuOpen then
 					return

@@ -26,6 +26,8 @@
 -- 2.5.1 : Fix zindex des popups (dropdown menu + colorpicker popup).
 -- 2.5.2 : Icon system + notification overhaul.
 -- 2.5.3 : Fix unicodes, auto resize(pour les tabs), & autres...
+-- Standalone UI V2.5.4 | For rework scripts
+-- Directed by: Azuno
 
 local Library = {}
 Library.Version = "2.5.4"
@@ -1870,7 +1872,7 @@ function Library:CreateWindow(cfg)
 			local menu = mk(
 				"Frame",
 				{
-					Size = UDim2.new(0, 120, 0, 0),
+					Size = UDim2.new(0, 140, 0, 0),
 					Position = UDim2.new(0, 0, 1, 2),
 					BackgroundColor3 = K.sb,
 					Visible = false,
@@ -1880,6 +1882,158 @@ function Library:CreateWindow(cfg)
 			)
 			rc(menu, 6)
 			sk(menu, K.ac, 1, 0.3)
+
+			local searchInp
+			local scrollMenu
+
+			local function rebuildItems(searchText)
+				searchText = searchText or ""
+				if not scrollMenu then return end
+				for _, ch in ipairs(scrollMenu:GetChildren()) do
+					if ch:IsA("TextButton") then
+						ch:Destroy()
+					end
+				end
+				
+				local filteredOptions = {}
+				for _, opt in ipairs(options) do
+					if string.find(string.lower(tostring(opt)), string.lower(searchText), 1, true) then
+						table.insert(filteredOptions, opt)
+					end
+				end
+
+				for i, opt in ipairs(filteredOptions) do
+					local b = mk(
+						"TextButton",
+						{
+							Size = UDim2.new(1, 0, 0, 24),
+							BackgroundColor3 = K.bg,
+							BackgroundTransparency = 0.3,
+							Text = "",
+							AutoButtonColor = false,
+							LayoutOrder = i,
+							ZIndex = 1001,
+							Parent = scrollMenu,
+						}
+					)
+					rc(b, 4)
+					local lbl = mk(
+						"TextLabel",
+						{
+							Size = UDim2.new(1, -12, 1, 0),
+							Position = UDim2.new(0, 6, 0, 0),
+							BackgroundTransparency = 1,
+							Text = tostring(opt),
+							TextColor3 = K.tx,
+							Font = K.fontMed,
+							TextSize = 11,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							TextTruncate = Enum.TextTruncate.AtEnd,
+							ZIndex = 1002,
+							Parent = b,
+						}
+					)
+					b.MouseEnter:Connect(function()
+						b.BackgroundTransparency = 0
+						lbl.TextColor3 = K.ag
+					end)
+					b.MouseLeave:Connect(function()
+						b.BackgroundTransparency = 0.3
+						lbl.TextColor3 = K.tx
+					end)
+					b.MouseButton1Click:Connect(function()
+						h.v = opt
+						ddLabel.Text = tostring(opt)
+						closeMenu()
+						if cb then
+							local ok, e = pcall(cb, opt)
+							if not ok then
+								logError("Dropdown/" .. t, e)
+								ntf("error", tostring(e), 5, "err")
+							end
+						end
+					end)
+				end
+				
+				local count = math.max(#filteredOptions, 1)
+				local contentH = math.min(count * 26 + 8, 200)
+				scrollMenu.Size = UDim2.new(1, 0, 0, contentH)
+				
+				local hasSearch = #options > 8
+				local searchHeight = hasSearch and 28 or 0
+				menu.Size = UDim2.new(0, 140, 0, searchHeight + contentH)
+				
+				if menuOpen then
+					local s = us.Scale
+					local menuAbsX = dd.AbsolutePosition.X
+					local menuAbsY = dd.AbsolutePosition.Y + dd.AbsoluteSize.Y + 2 * s
+					local finalY = menuAbsY
+					if menuAbsY + menu.AbsoluteSize.Y > win.AbsolutePosition.Y + win.AbsoluteSize.Y then
+						finalY = dd.AbsolutePosition.Y - menu.AbsoluteSize.Y - 2 * s
+					end
+					menu.Position = UDim2.fromOffset((menuAbsX - win.AbsolutePosition.X) / s, (finalY - win.AbsolutePosition.Y) / s)
+				end
+			end
+
+			local function buildMenu()
+				for _, ch in ipairs(menu:GetChildren()) do
+					if ch:IsA("ScrollingFrame") or ch:IsA("Frame") or ch:IsA("TextBox") then
+						ch:Destroy()
+					end
+				end
+				
+				local hasSearch = #options > 8
+				local searchHeight = hasSearch and 28 or 0
+				
+				if hasSearch then
+					local sb = mk("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = K.bg, ZIndex = 1001, Parent = menu })
+					rc(sb, 4)
+					sk(sb, K.ln, 1)
+					mk("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), Parent = sb })
+					searchInp = mk(
+						"TextBox",
+						{
+							Size = UDim2.new(1, 0, 1, 0),
+							BackgroundTransparency = 1,
+							Text = "",
+							PlaceholderText = "Search...",
+							PlaceholderColor3 = K.dm,
+							TextColor3 = K.tx,
+							Font = K.fontMed,
+							TextSize = 11,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							ClearTextOnFocus = false,
+							ZIndex = 1001,
+							Parent = sb,
+						}
+					)
+					searchInp:GetPropertyChangedSignal("Text"):Connect(function()
+						rebuildItems(searchInp.Text)
+					end)
+				else
+					searchInp = nil
+				end
+				
+				scrollMenu = mk(
+					"ScrollingFrame",
+					{
+						Size = UDim2.new(1, 0, 0, 0),
+						Position = UDim2.new(0, 0, 0, searchHeight),
+						BackgroundTransparency = 1,
+						ScrollBarThickness = 3,
+						ScrollBarImageColor3 = K.ac,
+						CanvasSize = UDim2.new(0, 0, 0, 0),
+						AutomaticCanvasSize = Enum.AutomaticSize.Y,
+						ScrollingDirection = Enum.ScrollingDirection.Y,
+						ZIndex = 1000,
+						Parent = menu,
+					}
+				)
+				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }, scrollMenu)
+				mk("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, scrollMenu)
+				
+				rebuildItems("")
+			end
 
 			local menuOpen = false
 			local outsideConn = nil
@@ -1911,8 +2065,13 @@ function Library:CreateWindow(cfg)
 				local menuAbsY = dd.AbsolutePosition.Y + dd.AbsoluteSize.Y + 2 * s
 				menu.Parent = win
 				menu.ZIndex = 1000
-				menu.Position =
-					UDim2.fromOffset((menuAbsX - win.AbsolutePosition.X) / s, (menuAbsY - win.AbsolutePosition.Y) / s)
+				
+				local finalY = menuAbsY
+				if menuAbsY + menu.AbsoluteSize.Y > win.AbsolutePosition.Y + win.AbsoluteSize.Y then
+					finalY = dd.AbsolutePosition.Y - menu.AbsoluteSize.Y - 2 * s
+				end
+				
+				menu.Position = UDim2.fromOffset((menuAbsX - win.AbsolutePosition.X) / s, (finalY - win.AbsolutePosition.Y) / s)
 				menu.Visible = true
 				task.defer(function()
 					outsideConn = UIS.InputBegan:Connect(function(i)
@@ -1952,66 +2111,7 @@ function Library:CreateWindow(cfg)
 					end)
 				end)
 			end
-
-			local function buildMenu()
-				for _, ch in ipairs(menu:GetChildren()) do
-					if ch:IsA("TextButton") or ch:IsA("UIListLayout") or ch:IsA("UIPadding") then
-						ch:Destroy()
-					end
-				end
-				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }, menu)
-				mk("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), Parent = menu })
-				for i, opt in ipairs(options) do
-					local b = mk(
-						"TextButton",
-						{
-							Size = UDim2.new(1, 0, 0, 24),
-							BackgroundColor3 = K.bg,
-							BackgroundTransparency = 0.3,
-							Text = "",
-							AutoButtonColor = false,
-							LayoutOrder = i,
-							Parent = menu,
-						}
-					)
-					rc(b, 4)
-					local lbl = mk(
-						"TextLabel",
-						{
-							Size = UDim2.new(1, -12, 1, 0),
-							Position = UDim2.new(0, 6, 0, 0),
-							BackgroundTransparency = 1,
-							Text = tostring(opt),
-							TextColor3 = K.tx,
-							Font = K.fontMed,
-							TextSize = 11,
-							TextXAlignment = Enum.TextXAlignment.Left,
-							Parent = b,
-						}
-					)
-					b.MouseEnter:Connect(function()
-						b.BackgroundTransparency = 0
-						lbl.TextColor3 = K.ag
-					end)
-					b.MouseLeave:Connect(function()
-						b.BackgroundTransparency = 0.3
-						lbl.TextColor3 = K.tx
-					end)
-					b.MouseButton1Click:Connect(function()
-						h.v = opt
-						ddLabel.Text = tostring(opt)
-						closeMenu()
-						if cb then
-							local ok, e = pcall(cb, opt)
-							if not ok then
-								logError("Dropdown/" .. t, e)
-								ntf("error", tostring(e), 5, "err")
-							end
-						end
-					end)
-				end
-				menu.Size = UDim2.new(0, 120, 0, math.min(#options * 26 + 8, 200))
-			end
+			
 			buildMenu()
 			dd.MouseButton1Click:Connect(function()
 				sn(K.soundClick, 0.3)

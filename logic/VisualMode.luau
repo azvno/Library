@@ -44,6 +44,7 @@ local state = {
     originalWalkSpeed   = nil,
     originalJumpPower   = nil,
     originalUseJumpPower= nil,
+    originalAutoRotate  = nil,
     spaceHeldSince      = nil,
     lastJumpPress       = 0,
 }
@@ -92,21 +93,21 @@ local function tpWalkRender(dt)
         return
     end
 
+    hum:Move(dir, false)
+
     local pos = hrp.Position
     hrp.CFrame = CFrame.lookAt(pos, pos + dir)
-
-    pcall(function() hum:Move(dir, false) end)
 
     local chunkSpeed = math.max(0, Config.TpWalkSpeed - hum.WalkSpeed)
     state.pendingMove = state.pendingMove + dir * chunkSpeed * dt
     while state.pendingMove.Magnitude >= Config.TpWalkStep do
         local step = state.pendingMove.Unit * Config.TpWalkStep
-        local vY = hrp.AssemblyLinearVelocity.Y
-        local newPos = hrp.Position + step
-        hrp.CFrame = CFrame.lookAt(newPos, newPos + dir)
-        hrp.AssemblyLinearVelocity = Vector3.new(0, vY, 0)
+        hrp.CFrame = hrp.CFrame + step
         state.pendingMove = state.pendingMove - step
     end
+
+    local vY = hrp.AssemblyLinearVelocity.Y
+    hrp.AssemblyLinearVelocity = Vector3.new(dir.X * hum.WalkSpeed, vY, dir.Z * hum.WalkSpeed)
 end
 
 local function idleShakeRender(dt)

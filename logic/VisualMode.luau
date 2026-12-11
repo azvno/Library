@@ -1,7 +1,5 @@
--- lol, this is fire
 -- VisualMode.luau — Demon Mode for Ninja Tycoon
 -- Uploaded: https://raw.githubusercontent.com/azvno/Library/refs/heads/main/logic/VisualMode.luau
--- Returns: VisualMode { Start, Stop, IsActive, OnStateChange, GetConfig, SetConfig }
 
 if getgenv().VisualModeLoaded then
     return getgenv().VisualModeModule
@@ -15,12 +13,10 @@ local TweenService = game:GetService("TweenService")
 
 local lp = Players.LocalPlayer
 
--- ============================================================
--- CONFIG
--- ============================================================
 local Config = {
-    TpWalkSpeed              = 300,      -- studs/s
-    TpWalkStep               = 5,        -- min studs per teleport chunk
+    TpWalkSpeed              = 300,
+    TpWalkStep               = 5,
+    WalkSpeedForAnim         = 16,
     IdleShakeAmp             = 0.1,
     IdleShakeAirVelThreshold = 3,
     BlinkOscillations        = 8,
@@ -31,17 +27,12 @@ local Config = {
     PropulsionSpeed          = 200,
     PropulsionUp             = 60,
     PropulsionMaxHold        = 5,
-    EntranceDuration         = 1.2,
-    EntranceAmplitude        = 30,
-    EntranceInterval         = 0.03,
-    EdgeVignette             = true,
-    OverlayColor             = Color3.fromRGB(200, 30, 30),
+    EntranceDuration         = 0.8,
+    EntranceAmplitude        = 5,
+    EntranceInterval         = 0.025,
     BlinkFovPunch            = 15,
 }
 
--- ============================================================
--- STATE
--- ============================================================
 local state = {
     active              = false,
     inEntrance          = false,
@@ -53,15 +44,10 @@ local state = {
     originalWalkSpeed   = nil,
     originalJumpPower   = nil,
     originalUseJumpPower= nil,
-    vignetteGui         = nil,
-    vignetteThread      = nil,
     spaceHeldSince      = nil,
     lastJumpPress       = 0,
 }
 
--- ============================================================
--- HELPERS
--- ============================================================
 local function getChar()
     local char = lp.Character
     local hrp  = char and char:FindFirstChild("HumanoidRootPart")
@@ -95,9 +81,6 @@ local function fireStateChange()
     end
 end
 
--- ============================================================
--- TP WALK
--- ============================================================
 local function tpWalkRender(dt)
     if not state.active or state.inEntrance or state.blinkInProgress then return end
     local _, hrp, hum = getChar()
@@ -109,20 +92,23 @@ local function tpWalkRender(dt)
         return
     end
 
-    state.pendingMove = state.pendingMove + dir * Config.TpWalkSpeed * dt
+    local pos = hrp.Position
+    hrp.CFrame = CFrame.lookAt(pos, pos + dir)
 
+    pcall(function() hum:Move(dir, false) end)
+
+    local chunkSpeed = math.max(0, Config.TpWalkSpeed - hum.WalkSpeed)
+    state.pendingMove = state.pendingMove + dir * chunkSpeed * dt
     while state.pendingMove.Magnitude >= Config.TpWalkStep do
         local step = state.pendingMove.Unit * Config.TpWalkStep
         local vY = hrp.AssemblyLinearVelocity.Y
-        hrp.CFrame = hrp.CFrame + step
+        local newPos = hrp.Position + step
+        hrp.CFrame = CFrame.lookAt(newPos, newPos + dir)
         hrp.AssemblyLinearVelocity = Vector3.new(0, vY, 0)
         state.pendingMove = state.pendingMove - step
     end
 end
 
--- ============================================================
--- IDLE SHAKE
--- ============================================================
 local function idleShakeRender(dt)
     if not state.active or state.inEntrance or state.blinkInProgress then
         if state.lastShakeOffset.Magnitude > 0 then
@@ -136,7 +122,6 @@ local function idleShakeRender(dt)
     local _, hrp, hum = getChar()
     if not hrp or not hum or hum.Health <= 0 then return end
 
-    -- Skip if user is pressing WASD (TP walk takes over)
     if getMoveDirection().Magnitude > 0.01 then
         if state.lastShakeOffset.Magnitude > 0 then
             hrp.CFrame = hrp.CFrame - state.lastShakeOffset
@@ -154,7 +139,6 @@ local function idleShakeRender(dt)
     if grounded then
         shouldShake = horizVel < 1
     else
-        -- In air: shake at apex / float, not during fast fall
         shouldShake = totalVel < Config.IdleShakeAirVelThreshold
     end
 
@@ -179,9 +163,6 @@ local function idleShakeRender(dt)
     state.lastShakeOffset = newOffset
 end
 
--- ============================================================
--- PROPULSION (hold Space in air)
--- ============================================================
 local function propulsionRender(dt)
     if not state.active or state.inEntrance or state.blinkInProgress then return end
     if not state.spaceHeldSince then return end
@@ -208,9 +189,6 @@ local function propulsionRender(dt)
     hrp.AssemblyLinearVelocity = dir * Config.PropulsionSpeed + Vector3.new(0, Config.PropulsionUp, 0)
 end
 
--- ============================================================
--- ENTRANCE EFFECT (short burst of chaotic TPs)
--- ============================================================
 local function playEntranceEffect()
     if state.inEntrance then return end
     state.inEntrance = true
@@ -218,13 +196,17 @@ local function playEntranceEffect()
     if not hrp then state.inEntrance = false; return end
 
     local baseCFrame = hrp.CFrame
-    local startTime  = tick()
+    local startTime = tick()
 
     while state.active and tick() - startTime < Config.EntranceDuration do
+        local progress = (tick() - startTime) / Config.EntranceDuration
+        local amp = Config.EntranceAmplitude * (1 - progress)
+        if amp < Config.IdleShakeAmp then amp = Config.IdleShakeAmp end
+
         local offset = Vector3.new(
-            (math.random() - 0.5) * 2 * Config.EntranceAmplitude,
-            math.random() * Config.EntranceAmplitude,
-            (math.random() - 0.5) * 2 * Config.EntranceAmplitude
+            (math.random() - 0.5) * 2 * amp,
+            0,
+            (math.random() - 0.5) * 2 * amp
         )
         hrp.CFrame = baseCFrame + offset
         task.wait(Config.EntranceInterval)
@@ -234,9 +216,6 @@ local function playEntranceEffect()
     state.inEntrance = false
 end
 
--- ============================================================
--- BLINK (V key)
--- ============================================================
 local function doBlink()
     if not state.active or state.inEntrance then return end
     if state.blinkInProgress then return end
@@ -259,7 +238,6 @@ local function doBlink()
     rightVec = Vector3.new(rightVec.X, 0, rightVec.Z)
     if rightVec.Magnitude > 0.001 then rightVec = rightVec.Unit end
 
-    -- Local FOV punch
     local origFov = cam.FieldOfView
     TweenService:Create(cam, TweenInfo.new(0.1), {FieldOfView = origFov + Config.BlinkFovPunch}):Play()
 
@@ -272,7 +250,7 @@ local function doBlink()
         local t          = i / numSteps
         local basePos    = startPos:Lerp(targetPos, t)
         local sign       = (i % 2 == 0) and 1 or -1
-        local amplitude  = Config.BlinkAmplitude * (1 - t)   -- converging
+        local amplitude  = Config.BlinkAmplitude * (1 - t)
         local offset     = rightVec * amplitude * sign
 
         if hrp.Parent then
@@ -290,79 +268,34 @@ local function doBlink()
     state.blinkInProgress = false
 end
 
--- ============================================================
--- EDGE VIGNETTE
--- ============================================================
-local function createVignette()
-    if not Config.EdgeVignette then return end
-    local parent = game:GetService("CoreGui")
-    if gethui then pcall(function() parent = gethui() end) end
-
-    local gui = Instance.new("ScreenGui")
-    gui.Name            = "DemonModeFX_" .. tostring(math.random(1, 999999))
-    gui.IgnoreGuiInset  = true
-    gui.ResetOnSpawn    = false
-    gui.ZIndexBehavior  = Enum.ZIndexBehavior.Sibling
-    gui.DisplayOrder    = 999
-    gui.Parent          = parent
-
-    local function makeEdge(name, size, position, gradRot)
-        local frame = Instance.new("Frame")
-        frame.Name                  = name
-        frame.Size                  = size
-        frame.Position              = position
-        frame.BackgroundColor3      = Config.OverlayColor
-        frame.BackgroundTransparency= 0.5
-        frame.BorderSizePixel       = 0
-        frame.ZIndex                = 1
-        frame.Parent                = gui
-
-        local grad = Instance.new("UIGradient")
-        grad.Color = ColorSequence.new{
-            ColorSequenceKeypoint.new(0, Color3.new(1,1,1)),
-            ColorSequenceKeypoint.new(1, Color3.new(0,0,0))
-        }
-        grad.Rotation = gradRot
-        grad.Parent = frame
-        return frame
-    end
-
-    makeEdge("Top",    UDim2.fromScale(1, 0.2), UDim2.fromScale(0, 0),   90)
-    makeEdge("Bottom", UDim2.fromScale(1, 0.2), UDim2.fromScale(0, 0.8), -90)
-    makeEdge("Left",   UDim2.fromScale(0.2, 1), UDim2.fromScale(0, 0),   0)
-    makeEdge("Right",  UDim2.fromScale(0.2, 1), UDim2.fromScale(0.8, 0), 180)
-
-    state.vignetteGui = gui
-
-    state.vignetteThread = task.spawn(function()
-        local t = 0
-        while state.active and gui.Parent do
-            t = t + 0.05
-            local alpha = 0.35 + math.sin(t * 2.5) * 0.15
-            for _, child in ipairs(gui:GetChildren()) do
-                if child:IsA("Frame") then
-                    child.BackgroundTransparency = 1 - alpha
-                end
+local function fireGates()
+    pcall(function()
+        local pg = lp:FindFirstChild("PlayerGui")
+        local shop = pg and pg:FindFirstChild("RobuxShop")
+        local frame = shop and shop:FindFirstChild("Frame")
+        local buttons = frame and frame:FindFirstChild("Buttons")
+        local gates = buttons and buttons:FindFirstChild("8Gates")
+        local ev = gates and gates:FindFirstChild("RemoteEvent")
+        if ev then
+            for i = 1, 7 do
+                ev:FireServer()
             end
-            task.wait(0.05)
         end
     end)
 end
 
-local function destroyVignette()
-    if state.vignetteThread then
-        pcall(function() task.cancel(state.vignetteThread) end)
-        state.vignetteThread = nil
-    end
-    if state.vignetteGui then
-        pcall(function() state.vignetteGui:Destroy() end)
-        state.vignetteGui = nil
-    end
+local function fireNilRikuEvent()
+    pcall(function()
+        if not getnilinstances then return end
+        for _, obj in ipairs(getnilinstances()) do
+            if obj.Name == "RemoteEvent" and obj:GetDebugId() == "1_92209" then
+                obj:FireServer()
+                break
+            end
+        end
+    end)
 end
 
--- ============================================================
--- CONNECTIONS
--- ============================================================
 local function connectAll()
     table.insert(state.connections, RunService.RenderStepped:Connect(function(dt)
         tpWalkRender(dt)
@@ -386,7 +319,6 @@ local function connectAll()
                     local inAir = hs == Enum.HumanoidStateType.Freefall
                                or hs == Enum.HumanoidStateType.Jumping
                     if inAir then
-                        -- Infinite jump: re-boost vertical
                         local vel = hrp.AssemblyLinearVelocity
                         hrp.AssemblyLinearVelocity = Vector3.new(vel.X, Config.JumpPower, vel.Z)
                     end
@@ -411,7 +343,7 @@ local function connectAll()
             state.originalWalkSpeed    = hum.WalkSpeed
             state.originalJumpPower    = hum.JumpPower
             state.originalUseJumpPower = hum.UseJumpPower
-            hum.WalkSpeed       = 0
+            hum.WalkSpeed       = Config.WalkSpeedForAnim
             hum.JumpPower       = Config.JumpPower
             hum.UseJumpPower    = true
         end
@@ -425,9 +357,6 @@ local function disconnectAll()
     state.connections = {}
 end
 
--- ============================================================
--- PUBLIC API
--- ============================================================
 local VisualMode = {}
 
 function VisualMode.Start()
@@ -439,7 +368,7 @@ function VisualMode.Start()
         state.originalWalkSpeed    = hum.WalkSpeed
         state.originalJumpPower    = hum.JumpPower
         state.originalUseJumpPower = hum.UseJumpPower
-        hum.WalkSpeed    = 0
+        hum.WalkSpeed    = Config.WalkSpeedForAnim
         hum.JumpPower    = Config.JumpPower
         hum.UseJumpPower = true
     end
@@ -449,8 +378,15 @@ function VisualMode.Start()
     state.spaceHeldSince    = nil
 
     connectAll()
-    createVignette()
     playEntranceEffect()
+
+    task.spawn(function()
+        task.wait(0.1)
+        fireGates()
+        task.wait(0.5)
+        fireNilRikuEvent()
+    end)
+
     fireStateChange()
 end
 
@@ -477,7 +413,6 @@ function VisualMode.Stop()
     state.lastShakeOffset = Vector3.new(0,0,0)
     state.spaceHeldSince  = nil
 
-    destroyVignette()
     fireStateChange()
 end
 
